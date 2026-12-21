@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Soenneker.Ifttt.Webhooks.Abstract;
@@ -11,6 +12,8 @@ namespace Soenneker.Ifttt.Webhooks;
 /// <inheritdoc cref="IIftttWebhookUtil" />
 public sealed class IftttWebhookUtil : IIftttWebhookUtil
 {
+    private static readonly byte[] _emptyPayload = JsonSerializer.SerializeToUtf8Bytes(
+        new IftttWebhookPayload(null, null, null), IftttJsonContext.Default.IftttWebhookPayload);
     private const string _clientId = nameof(IftttWebhookUtil);
     private const string _baseAddress = "https://maker.ifttt.com/";
 
@@ -33,11 +36,20 @@ public sealed class IftttWebhookUtil : IIftttWebhookUtil
         string encodedKey = Uri.EscapeDataString(key);
         string requestUri = $"{_baseAddress}trigger/{encodedEventName}/with/key/{encodedKey}";
 
-        var payload = new IftttWebhookPayload(value1, value2, value3);
+        using HttpContent content = value1 is null && value2 is null && value3 is null
+            ? CreateEmptyContent()
+            : JsonContent.Create(new IftttWebhookPayload(value1, value2, value3), IftttJsonContext.Default.IftttWebhookPayload);
 
-        using HttpResponseMessage response = await client.PostAsJsonAsync(requestUri, payload, IftttJsonContext.Default.IftttWebhookPayload, cancellationToken);
+        using HttpResponseMessage response = await client.PostAsync(requestUri, content, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         return await response.Content.ReadAsStringAsync(cancellationToken);
+    }
+
+    private static HttpContent CreateEmptyContent()
+    {
+        var content = new ByteArrayContent(_emptyPayload);
+        content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
+        return content;
     }
 }
